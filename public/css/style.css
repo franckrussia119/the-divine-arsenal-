@@ -767,7 +767,7 @@ body.is-room{overflow:hidden}
 .setrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--lil);flex-wrap:wrap}
 .setrow b{display:block;color:var(--tp)}.setrow small{display:block;color:var(--mut);font-size:12.5px}
 .setrow input[type=url]{flex:1 1 260px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>div{min-width:0}.two input[type=date],.two input[type=time]{width:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;padding-left:10px;padding-right:8px}
 .calbtn+.bellbtn{margin-left:0}
 @media (max-width:820px){ .evt-a .btn{flex:1 1 auto} }
 
@@ -906,7 +906,7 @@ html[data-theme=dark] .certok{background:linear-gradient(120deg,#3A3114,#2B2414)
 h1 .ico .i,h2 .ico .i,h3 .ico .i{width:1em;height:1em}
 .empty>.ico .i{width:40px;height:40px;color:var(--mut)}
 .evt-k{gap:6px}
-.certok{flex-wrap:wrap}.certok>div{min-width:150px}.certok .btn{margin-left:auto}
+.certok{flex-wrap:wrap}.certok>div:not(.seal){min-width:150px}.certok .btn{margin-left:auto}
 
 /* « Pour qui ? » : choix visibles */
 .whobox{display:flex;flex-direction:column;gap:8px}

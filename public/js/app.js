@@ -4,6 +4,7 @@
 (function () {
   const API = window.API, LESSONS = window.LESSONS, PHASES = window.PHASES;
   const L = Object.fromEntries(LESSONS.map(l => [l.n, l]));
+  const LAB = (n) => { const m = /^(\d-\d+)([a-d])$/.exec(String(n)); return m ? m[1] + " · Module " + (m[2].charCodeAt(0) - 96) : n; };
   const app = document.getElementById("app");
   const S = { me: null };
   const PASS = 0.7;
@@ -138,11 +139,11 @@
     const draw = () => fill(list, mine.length ? mine.map(c => { const on = unlocks.some(u => u.class_id === c.id && u.lesson === l.n), n = users.filter(u => u.role === "student" && u.class_id === c.id).length;
       return h("div", { class: "urow" + (on ? " on" : "") }, h("div", { style: "flex:1;min-width:0" }, h("b", null, c.name), h("small", null, n + " élève" + (n > 1 ? "s" : "") + " · " + (on ? "🔓 ouverte" : "🔒 fermée"))),
         h("button", { class: "btn sm " + (on ? "ghost" : "gold"), onclick: async () => {
-          if (!await ask((on ? "Verrouiller" : "Débloquer") + " pour « " + c.name + " » ?", h("p", null, "Leçon " + l.n + " · ", h("b", null, l.t), h("br"), (on ? "Fermer" : "Ouvrir") + " cette leçon pour la classe ", h("b", null, c.name), " (" + n + " élève" + (n > 1 ? "s" : "") + ")."), on ? "🔒 Verrouiller" : "🔓 Débloquer", on)) return;
+          if (!await ask((on ? "Verrouiller" : "Débloquer") + " pour « " + c.name + " » ?", h("p", null, "Leçon " + LAB(l.n) + " · ", h("b", null, l.t), h("br"), (on ? "Fermer" : "Ouvrir") + " cette leçon pour la classe ", h("b", null, c.name), " (" + n + " élève" + (n > 1 ? "s" : "") + ")."), on ? "🔒 Verrouiller" : "🔓 Débloquer", on)) return;
           await API.setUnlock({ class_id: c.id }, l.n, !on); toast((on ? "Verrouillée pour " : "Débloquée pour ") + c.name); unlocks = await API.listUnlocks(); draw(); } }, on ? "Verrouiller" : "Débloquer")); })
       : h("div", { class: "note" }, S.me.role === "superadmin" ? "Aucune classe. Créez-en une dans Administration → Classes." : "Aucune classe ne vous est confiée."));
     draw();
-    modal("Leçon " + l.n + " · pour quelle classe ?", h("div", null, h("p", { class: "muted", style: "margin-top:0" }, "Chaque classe avance à son rythme. Choisissez la classe à qui ouvrir (ou fermer) « " + l.t + " »."), list), (m) => [h("button", { class: "btn", onclick: () => m.remove() }, "Terminé")]);
+    modal("Leçon " + LAB(l.n) + " · pour quelle classe ?", h("div", null, h("p", { class: "muted", style: "margin-top:0" }, "Chaque classe avance à son rythme. Choisissez la classe à qui ouvrir (ou fermer) « " + l.t + " »."), list), (m) => [h("button", { class: "btn", onclick: () => m.remove() }, "Terminé")]);
   }
 
   // ---------- données : déblocages et progression ----------
@@ -303,14 +304,14 @@
   function lessonCard(l, s, q) {
     const chips = { op: [h("span", { class: "chip w" }, "À commencer")], ip: [h("span", { class: "chip" }, "En cours")], sb: [h("span", { class: "chip g" }, "Envoyé au mentor")], vd: [h("span", { class: "chip ok" }, "✓ Validée")] }[s] || [];
     if (q) chips.push(h("span", { class: "chip" }, "Test " + q.score + "/" + q.total));
-    if (s === "lk") return h("button", { class: "lcard locked", type: "button", onclick: () => lessonPreview(l) }, h("div", { class: "n" }, "LEÇON " + l.n), h("h3", null, l.t), h("div", { class: "hk" }, l.hook), h("div", { class: "foot" }, h("span", { class: "chip l" }, ic("lock"), "Bientôt débloquée"), h("span", { class: "chip l" }, "👁 Aperçu")), h("div", { class: "wm" }, l.n));
-    return h("a", { class: "lcard p" + l.ph, href: "#/lecon/" + l.n }, h("div", { class: "n" }, "LEÇON " + l.n), h("h3", null, l.t), h("div", { class: "hk" }, l.hook), h("div", { class: "foot" }, chips), h("div", { class: "wm" }, l.n));
+    if (s === "lk") return h("button", { class: "lcard locked", type: "button", onclick: () => lessonPreview(l) }, h("div", { class: "n" }, "LEÇON " + LAB(l.n)), h("h3", null, l.t), h("div", { class: "hk" }, l.hook), h("div", { class: "foot" }, h("span", { class: "chip l" }, ic("lock"), "Bientôt débloquée"), h("span", { class: "chip l" }, "👁 Aperçu")), h("div", { class: "wm" }, l.n));
+    return h("a", { class: "lcard p" + l.ph, href: "#/lecon/" + l.n }, h("div", { class: "n" }, "LEÇON " + LAB(l.n)), h("h3", null, l.t), h("div", { class: "hk" }, l.hook), h("div", { class: "foot" }, chips), h("div", { class: "wm" }, l.n));
   }
 
   // aperçu d'une leçon encore verrouillée
   function lessonPreview(l) {
     const ph = PHASES.find(p => p.n === l.ph) || {};
-    modal("Leçon " + l.n + " · " + l.t, h("div", { class: "preview" },
+    modal("Leçon " + LAB(l.n) + " · " + l.t, h("div", { class: "preview" },
       h("div", { class: "pv-band p" + l.ph }, h("div", { class: "k" }, "PHASE " + l.ph + (ph.t ? " · " + ph.t.toUpperCase() : "") + " · " + l.etape.toUpperCase()), h("div", { class: "pv-hook" }, "« " + l.hook + " »"), h("div", { class: "pv-fil" }, l.fil)),
       h("h4", null, "🎯 À la fin de cette leçon, tu sauras"), h("p", { class: "pv-goal" }, l.wb.but),
       h("h4", null, "✦ Ce que tu vas découvrir"), h("ul", { class: "pv-list" }, l.sup.dec.map(d => h("li", null, d))),
@@ -338,13 +339,13 @@
     const backHref = review ? "#/eleve/" + sid : preview ? "#/lecons" : "#/";
     const head = h("div", { class: "lhead p" + l.ph }, h("div", { class: "wrap" },
       h("a", { class: "back desk", href: backHref }, "← " + (review ? (student.full_name || student.username) : preview ? "Toutes les leçons" : "Mon parcours")),
-      h("div", { class: "k" }, "LEÇON " + l.n + " · " + l.etape.toUpperCase()), h("h1", null, l.t), h("div", { class: "fil" }, l.fil),
+      h("div", { class: "k" }, "LEÇON " + LAB(l.n) + " · " + l.etape.toUpperCase()), h("h1", null, l.t), h("div", { class: "fil" }, l.fil),
       h("div", { class: "row", style: "gap:8px" }, h("a", { class: "discuss", href: "#/communaute/" + l.n }, ic("people"), "Discussion de la leçon", h("span", { class: "dc", "data-room": l.n })),
         preview ? h("button", { class: "discuss gold", onclick: () => unlockSheet(l) }, "🔓 Débloquer pour une classe…") : null)));
     const short = { support: "Résumé", cahier: review ? "Cahier" : "Cahier", test: "Test", questions: "Questions" };
     const tabsBar = h("div", { class: "ltabs" }, h("div", { class: "wrap" }, tabs.map(([k, t]) => h("a", { href: base + "/" + k, class: tab === k ? "on" : null, onclick: (e) => { e.preventDefault(); location.replace(base + "/" + k); } }, h("span", { class: "lt-long" }, t), h("span", { class: "lt-short" }, short[k]), (k === "questions" || (review && k === "cahier")) && unreadL ? h("span", { class: "c" }, unreadL) : null))));
     const body = h("div", { class: "wrap page lpage" });
-    S.deep = { back: backHref, title: "Leçon " + l.n + " · " + l.t, sub: review ? (student.full_name || student.username) : preview ? "Aperçu" : null };
+    S.deep = { back: backHref, title: "Leçon " + LAB(l.n) + " · " + l.t, sub: review ? (student.full_name || student.username) : preview ? "Aperçu" : null };
     shell(review ? "#/mentor" : preview ? "#/lecons" : "#/", unread, head, tabsBar, body);
     if (tab === "support") renderSupport(body, l);
     else if (tab === "cahier") renderCahier(body, l, student, ans, rev, lm, review, preview);
@@ -364,7 +365,7 @@
     add(el, 
       h("div", { class: "row noprint dlrow", style: "justify-content:flex-end;margin-top:14px" },
         h("button", { class: "btn ghost sm", onclick: () => print() }, ic("dl"), "Résumé (PDF)"),
-        h("a", { class: "btn ghost sm", href: "files/Mon-support-de-cours-Phase-" + l.ph + ".docx", download: true }, ic("dl"), "Support (Word)")),
+        h("a", { class: "btn ghost sm", href: l.supFile ? "files/" + l.supFile : "files/Mon-support-de-cours-Phase-" + l.ph + ".docx", download: true }, ic("dl"), "Support (Word)")),
       sec("★", "L'idée clé"), h("div", { class: "idea" }, s.phrase),
       sec("✦", "Ce que tu vas découvrir"), h("div", { class: "card" }, s.dec.map(d => h("div", { style: "margin:4px 0" }, h("b", { style: "color:var(--gold)" }, "✦ "), d))),
       sec("1", "L'essentiel"), s.pts.map((p, k) => h("div", { class: "pt" }, h("div", { class: "nb" }, k + 1), h("div", null, h("h3", null, p[0]), h("p", null, p[1]), p[2] ? h("div", { class: "rd" }, "📖 À lire : " + p[2]) : null))),
@@ -440,7 +441,7 @@
       let input;
       if (e.type === "table") {
         const rows = (data[e.k] = Array.isArray(data[e.k]) ? data[e.k] : []);
-        input = h("div", { class: "scroll" }, h("table", { class: "tbl" }, h("tr", { class: "hd" }, e.cols.map(c => h("th", null, c))), Array.from({ length: e.rows }, (_, r) => h("tr", null, e.cols.map((_, c) => { const inp = h("input", { disabled: ro }); inp.value = (rows[r] || [])[c] || ""; inp.oninput = () => { rows[r] = rows[r] || []; rows[r][c] = inp.value; changed(); }; return h("td", { "data-label": e.cols[c] }, inp); })))));
+        input = h("div", { class: "scroll" }, h("table", { class: "tbl" }, h("tr", { class: "hd" }, e.cols.map(c => h("th", null, c))), Array.from({ length: e.rows }, (_, r) => h("tr", null, e.cols.map((_, c) => { const inp = h("input", { disabled: ro }); const pv = e.pre && e.pre[r] && e.pre[r][c]; if (pv) { inp.readOnly = true; inp.style.fontWeight = "700"; } inp.value = (rows[r] || [])[c] || pv || ""; inp.oninput = () => { rows[r] = rows[r] || []; rows[r][c] = inp.value; changed(); }; return h("td", { "data-label": e.cols[c] }, inp); })))));
       } else input = [e.hint ? h("div", { class: "muted", style: "font-size:13px;margin-bottom:6px" }, e.hint) : null, text(e.k, e.rows)];
       add(el, item(e.k, (i + 1) + ".", e.q, input));
     });
@@ -496,7 +497,7 @@
     ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); send(); } });
     let downOnBg = false;
     const d = h("div", { class: "drawer", onpointerdown: (e) => { downOnBg = e.target === d; }, onclick: (e) => { if (e.target === d && downOnBg) close(); } }, h("div", { class: "in2" },
-      h("header", null, h("button", { class: "dback", "aria-label": "Retour", onclick: () => close() }, ic("back")), h("div", { class: "avatar" }, asStaff ? initials(student.full_name) : "M"), h("div", { style: "min-width:0;flex:1" }, h("h3", null, asStaff ? (student.full_name || student.username) : "Mon mentor"), h("p", null, "Leçon " + l.n + " · " + title.slice(0, 80) + (title.length > 80 ? "…" : ""))), h("button", { class: "dx", "aria-label": "Fermer", onclick: () => close() }, "×")),
+      h("header", null, h("button", { class: "dback", "aria-label": "Retour", onclick: () => close() }, ic("back")), h("div", { class: "avatar" }, asStaff ? initials(student.full_name) : "M"), h("div", { style: "min-width:0;flex:1" }, h("h3", null, asStaff ? (student.full_name || student.username) : "Mon mentor"), h("p", null, "Leçon " + LAB(l.n) + " · " + title.slice(0, 80) + (title.length > 80 ? "…" : ""))), h("button", { class: "dx", "aria-label": "Fermer", onclick: () => close() }, "×")),
       list, h("footer", null, ta, h("button", { class: "sendbtn", "aria-label": "Envoyer", onclick: send }, ic("send")))));
     const close = () => { d.remove(); document.body.classList.remove("noscroll"); route(); };
     document.body.append(d); document.body.classList.add("noscroll"); list.scrollTop = 1e6; if (!matchMedia("(pointer:coarse)").matches) ta.focus();
@@ -565,7 +566,7 @@
     const arr = Object.entries(groups).sort((a, b) => b[1][b[1].length - 1].created_at.localeCompare(a[1][a[1].length - 1].created_at));
     shell("#/questions", unread, h("div", { class: "wrap page" }, h("h1", null, "Mes questions"), h("p", { class: "muted" }, "Toutes tes conversations avec ton mentor, question par question."),
       arr.length ? h("div", { class: "inbox" }, arr.map(([k, th]) => { const [n, key] = k.split("|"), l = L[n], last = th[th.length - 1], un = th.filter(m => !m.read_by_student).length;
-        return h("a", { href: "javascript:void 0", onclick: () => openThread(S.me, l, key, itemTitle(l, key), false) }, h("div", { class: "avatar" }, n), h("div", { style: "flex:1;min-width:0" }, h("b", null, "Leçon " + n + " · " + itemTitle(l, key).slice(0, 80)), h("div", { class: "muted", style: "font-size:14px" }, (last.author_id === S.me.id ? "Moi : " : "Mentor : ") + U(last.body.slice(0, 90)))), un ? h("span", { class: "chip g" }, "Nouvelle réponse") : null); }))
+        return h("a", { href: "javascript:void 0", onclick: () => openThread(S.me, l, key, itemTitle(l, key), false) }, h("div", { class: "avatar" }, n), h("div", { style: "flex:1;min-width:0" }, h("b", null, "Leçon " + LAB(n) + " · " + itemTitle(l, key).slice(0, 80)), h("div", { class: "muted", style: "font-size:14px" }, (last.author_id === S.me.id ? "Moi : " : "Mentor : ") + U(last.body.slice(0, 90)))), un ? h("span", { class: "chip g" }, "Nouvelle réponse") : null); }))
         : h("div", { class: "empty card" }, "Aucune question pour l'instant. Pendant que tu remplis ton cahier, clique sur « Poser une question au mentor » sous une question.")));
   }
 
@@ -649,7 +650,7 @@
     const pendingN = d.students.filter(s => s.pending.length).length, me1 = (S.me.full_name || S.me.username);
     const kind = { cours: "🎓", priere: "🙏", bible: "📖", culte: "⛪", autre: "📌" };
     const group = ["📖 *École de disciples" + (c ? " · " + c.name : "") + "*", "_The Divine Arsenal Corporation_", "",
-      d.recent.length ? ["🔓 *Ouvert cette semaine*", ...d.recent.map(r => "• Leçon " + r.lesson + " · " + r.title), ""] : null,
+      d.recent.length ? ["🔓 *Ouvert cette semaine*", ...d.recent.map(r => "• Leçon " + LAB(r.lesson) + " · " + r.title), ""] : null,
       d.events.length ? ["📅 *Prochains rendez-vous*", ...d.events.map(e => "• " + e.when.charAt(0).toUpperCase() + e.when.slice(1) + " · " + (kind[e.kind] || "📌") + " " + e.title + (e.link ? "\n   🎥 " + e.link : "")), ""] : null,
       pendingN ? ["📝 *Cahiers* : " + pendingN + " disciple" + (pendingN > 1 ? "s ont" : " a") + " encore un cahier à terminer. Courage, une question à la fois ! 💪", ""] : ["📝 Tous les cahiers ouverts sont envoyés : bravo à tous ! 🎉", ""],
       "📲 Ouvre l'application : " + location.origin, "🔔 Installe-la et touche « Activer » pour recevoir les rappels.", "", "Que Dieu vous bénisse ! — " + me1].flat().filter(x => x != null).join("\n");
@@ -694,6 +695,23 @@
     const a = h("a", { href: URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" })), download: (o.title.replace(/[^\w\- ]+/g, "").trim() || "rendez-vous") + ".ics" });
     document.body.append(a); a.click(); setTimeout(() => a.remove(), 500);
   }
+  // Ajouter à l'agenda du téléphone : Google Agenda (Android) ou fichier .ics servi par le serveur (iPhone, Outlook…)
+  function gcalUrl(o) {
+    const z = (d) => new Date(d).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+    const s = o.recur === "none" ? o.at : o.starts_at, e = new Date(Date.parse(s) + o.duration * 60e3);
+    const q = new URLSearchParams({ action: "TEMPLATE", text: o.title, dates: z(s) + "/" + z(e), details: kindOf(o.kind)[1] + (o.description ? "\n" + o.description : "") + (o.link ? "\n" + o.link : ""), location: o.link || "" });
+    if (o.recur !== "none") q.set("recur", "RRULE:FREQ=" + (o.recur === "daily" ? "DAILY" : "WEEKLY") + (o.until ? ";UNTIL=" + o.until.replace(/-/g, "") : ""));
+    return "https://calendar.google.com/calendar/render?" + q.toString();
+  }
+  function addToCalendar(o) {
+    if (API.mode !== "server") return icsFor(o);
+    const ics = "/api/events/" + o.id + "/agenda.ics?at=" + encodeURIComponent(o.at);
+    modal("Ajouter à mon agenda", [h("p", { class: "muted", style: "margin-top:0" }, o.title + " · " + dayLabel(o.at) + " à " + hm(o.at) + (o.recur === "weekly" ? " · chaque semaine" : o.recur === "daily" ? " · chaque jour" : "")),
+      h("a", { class: "btn gold", style: "width:100%;margin-bottom:10px", href: gcalUrl(o), target: "_blank", rel: "noopener" }, "Google Agenda (Android, Gmail)"),
+      h("a", { class: "btn ghost", style: "width:100%;margin-bottom:10px", href: ics }, "Calendrier de l'iPhone, Outlook…"),
+      h("p", { class: "muted", style: "font-size:13px;margin:4px 0 0" }, "Un rappel est aussi envoyé par l'application avant chaque rendez-vous si les notifications sont activées.")],
+      (m) => [h("button", { class: "btn ghost", onclick: () => m.remove() }, "Fermer")]);
+  }
   const hm = (d) => new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   function eventItem(o, opts = {}) {
     const [emo, lab] = kindOf(o.kind), live = isLive(o), now = isNow(o);
@@ -704,7 +722,7 @@
         o.description && !opts.compact ? h("p", null, U(o.description)) : null,
         h("div", { class: "evt-a" },
           o.link ? h("a", { class: "btn sm " + (live ? "gold pulse" : "ghost"), href: o.link, target: "_blank", rel: "noopener" }, live ? "🎥 Rejoindre maintenant" : "🎥 Lien de la réunion") : null,
-          h("button", { class: "btn ghost sm", onclick: () => icsFor(o) }, "📅 Ajouter à mon agenda"),
+          h("button", { class: "btn ghost sm", onclick: () => addToCalendar(o) }, "📅 Ajouter à mon agenda"),
           o.can_edit && !opts.compact ? h("button", { class: "btn ghost sm", onclick: () => eventForm(o) }, "Modifier") : null)));
   }
   async function agendaCard() {
@@ -718,7 +736,7 @@
     let pend = []; try { pend = await API.myPending(); } catch (e) { return null; }
     if (!pend.length) return null;
     return h("div", { class: "card pendcard" }, h("h3", null, "📝 À terminer (" + pend.length + ")"), h("p", { class: "muted", style: "margin:-4px 0 8px;font-size:14px" }, "Ces cahiers sont ouverts mais pas encore envoyés à ton mentor."),
-      pend.slice(0, 5).map(x => h("a", { class: "pend", href: "#/lecon/" + x.lesson + "/cahier" }, h("div", { style: "flex:1;min-width:0" }, h("b", null, "Leçon " + x.lesson + " · " + x.title), h("div", { class: "cprog" }, h("i", { style: "width:" + Math.max(3, x.pct) + "%" })), h("small", null, x.pct ? "Rempli à " + x.pct + " %" : "Pas encore commencé")), h("span", { class: "btn gold sm" }, x.pct ? "Continuer" : "Commencer"))));
+      pend.slice(0, 5).map(x => h("a", { class: "pend", href: "#/lecon/" + x.lesson + "/cahier" }, h("div", { style: "flex:1;min-width:0" }, h("b", null, "Leçon " + LAB(x.lesson) + " · " + x.title), h("div", { class: "cprog" }, h("i", { style: "width:" + Math.max(3, x.pct) + "%" })), h("small", null, x.pct ? "Rempli à " + x.pct + " %" : "Pas encore commencé")), h("span", { class: "btn gold sm" }, x.pct ? "Continuer" : "Commencer"))));
   }
   async function lateCard() {
     let late = []; try { late = await API.classPending(); } catch (e) { return null; }
@@ -841,8 +859,8 @@
   const dmWith = (uid) => "dm:" + [S.me.id, uid].sort().join(":");
   const dmPeerId = (room) => room.split(":").slice(1).find(x => x !== S.me.id);
   const peerName = (room) => (S.peers[dmPeerId(room)] || {}).name || "Conversation privée";
-  const roomTitle = (room) => isDM(room) ? peerName(room) : room === "general" ? "Général · toute l'école" : "Leçon " + room + " · " + ((L[room] || {}).t || "");
-  const roomShort = (room) => isDM(room) ? peerName(room) : room === "general" ? "Général" : "Leçon " + room;
+  const roomTitle = (room) => isDM(room) ? peerName(room) : room === "general" ? "Général · toute l'école" : "Leçon " + LAB(room) + " · " + ((L[room] || {}).t || "");
+  const roomShort = (room) => isDM(room) ? peerName(room) : room === "general" ? "Général" : "Leçon " + LAB(room);
   async function members() { if (!S.members) { S.members = await API.communityMembers(); S.members.forEach(m => { S.peers[m.id] = m; }); } return S.members; }
   const roleLabel = (r) => r === "superadmin" ? "Responsable" : r === "admin" ? "Mentor" : "Élève";
   function hhmm(d) { return new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); }
@@ -1143,7 +1161,7 @@
         S.me.role === "superadmin" ? h("a", { class: "btn gold", style: "margin-top:14px", href: "#/admin/deblocage" }, "🔓 Débloquer des leçons (par classe)") : null)),
       PHASES.map(p => { const ls = LESSONS.filter(l => l.ph === p.n);
         return h("section", { class: "phase" }, h("h2", null, "Phase " + p.n + " · " + p.t, h("small", null, ls.length + " leçons")),
-          h("div", { class: "grid" }, ls.map(l => h("a", { class: "lcard p" + l.ph, href: "#/lecon/" + l.n }, h("div", { class: "n" }, "LEÇON " + l.n), h("h3", null, l.t), h("div", { class: "hk" }, l.hook),
+          h("div", { class: "grid" }, ls.map(l => h("a", { class: "lcard p" + l.ph, href: "#/lecon/" + l.n }, h("div", { class: "n" }, "LEÇON " + LAB(l.n)), h("h3", null, l.t), h("div", { class: "hk" }, l.hook),
             h("div", { class: "foot" }, h("span", { class: "chip w" }, l.wb.q.length + " questions"), h("span", { class: "chip" }, "Test " + l.quiz.length + " q."), h("button", { class: "chip g ubtn", onclick: (e) => { e.preventDefault(); e.stopPropagation(); unlockSheet(l); } }, "🔓 Débloquer…")), h("div", { class: "wm" }, l.n))))); })));
   }
 
@@ -1164,7 +1182,7 @@
         Object.keys(byClass).length ? Object.entries(byClass).map(([cid, ss]) => { const c = classes.find(x => x.id === cid);
           return h("div", { class: "card", style: "margin:16px 0" }, h("div", { class: "row" }, h("h2", { style: "margin:0" }, c ? c.name : "Sans classe"), c ? h("span", { class: "chip c" }, "Code : " + c.code) : null, h("span", { class: "muted" }, ss.length + " élève" + (ss.length > 1 ? "s" : ""))),
             c && myClasses.includes(c) ? h("div", { style: "margin:14px 0" }, h("div", { class: "muted", style: "font-size:13px;margin-bottom:6px;font-weight:600" }, "Leçons de la classe « " + c.name + " » (touchez pour ouvrir ou fermer) :"),
-              h("div", { class: "toggles" }, ls.map(l => { const on = unlocks.some(u => u.class_id === c.id && u.lesson === l.n); return h("button", { class: "tg" + (on ? " on" : ""), title: l.t, onclick: async () => { const n = ss.length; if (!await ask((on ? "Verrouiller" : "Débloquer") + " la leçon " + l.n + " ?", h("p", null, h("b", null, l.t), h("br"), "Pour la classe ", h("b", null, c.name), " (" + n + " élève" + (n > 1 ? "s" : "") + ")."), on ? "🔒 Verrouiller" : "🔓 Débloquer", on)) return; await API.setUnlock({ class_id: c.id }, l.n, !on); toast(on ? "Leçon " + l.n + " verrouillée" : "Leçon " + l.n + " débloquée pour la classe 🔓"); route(); } }, (on ? "🔓 " : "🔒 ") + l.n); }))) : null,
+              h("div", { class: "toggles" }, ls.map(l => { const on = unlocks.some(u => u.class_id === c.id && u.lesson === l.n); return h("button", { class: "tg" + (on ? " on" : ""), title: l.t, onclick: async () => { const n = ss.length; if (!await ask((on ? "Verrouiller" : "Débloquer") + " la leçon " + l.n + " ?", h("p", null, h("b", null, l.t), h("br"), "Pour la classe ", h("b", null, c.name), " (" + n + " élève" + (n > 1 ? "s" : "") + ")."), on ? "🔒 Verrouiller" : "🔓 Débloquer", on)) return; await API.setUnlock({ class_id: c.id }, l.n, !on); toast(on ? "Leçon " + LAB(l.n) + " verrouillée" : "Leçon " + LAB(l.n) + " débloquée pour la classe 🔓"); route(); } }, (on ? "🔓 " : "🔒 ") + l.n); }))) : null,
             h("div", { class: "scroll" }, h("table", { class: "mat" }, h("tr", null, h("th", null, "Élève"), ls.map(l => h("th", { title: l.t }, l.n))),
               ss.map(s => { const unl = unlockedFor(s, unlocks); return h("tr", null, h("td", { class: "nm" }, h("a", { href: "#/eleve/" + s.id }, s.full_name || s.username)), ls.map(l => { const m = meta.find(x => x.student_id === s.id && x.lesson === l.n), r = revs.find(x => x.student_id === s.id && x.lesson === l.n), q = bestQuiz(quiz, s.id, l.n);
                 const stt = lessonStatus(l.n, unl, m, r, q); const lab = stt === "vd" ? "✓" : stt === "sb" ? "!" : q ? q.score + "" : "";
@@ -1349,12 +1367,12 @@
           h("div", { class: "row", style: "margin:14px 0" }, h("button", { class: "btn sm", onclick: () => bulk(true) }, "🔓 Tout débloquer (phase " + phase + ")"), h("button", { class: "btn ghost sm", onclick: () => bulk(false) }, "🔒 Tout verrouiller")),
           h("div", { class: "grid" }, ls.map(l => { const on = isOn(target, l.n), vc = viaClass(target, l.n);
             return h("div", { class: "card", style: "padding:16px;border:3px solid " + (on || vc ? "var(--gold)" : "transparent") },
-              h("div", { class: "row" }, h("b", { style: "color:var(--goldd)" }, "LEÇON " + l.n), h("span", { class: "spacer" }), on || vc ? h("span", { class: "chip g" }, "🔓 Ouverte") : h("span", { class: "chip l" }, "🔒 Fermée")),
+              h("div", { class: "row" }, h("b", { style: "color:var(--goldd)" }, "LEÇON " + LAB(l.n)), h("span", { class: "spacer" }), on || vc ? h("span", { class: "chip g" }, "🔓 Ouverte") : h("span", { class: "chip l" }, "🔒 Fermée")),
               h("h3", { style: "margin:8px 0" }, l.t),
               vc ? h("div", { class: "muted", style: "font-size:13px" }, "Déjà ouverte pour toute sa classe.") :
                 h("button", { class: "btn sm " + (on ? "ghost" : "gold"), onclick: async () => {
                   if (!await ask(on ? "Verrouiller la leçon " + l.n + " ?" : "Débloquer la leçon " + l.n + " ?", h("p", null, h("b", null, l.t), h("br"), on ? "Elle ne sera plus accessible pour " : "Elle sera ouverte pour ", h("b", null, who), target.startsWith("c:") ? " (" + cnt + " élève" + (cnt > 1 ? "s" : "") + ")" : "", on ? "." : ". Les élèves recevront une notification."), on ? "🔒 Verrouiller" : "🔓 Débloquer", on)) return;
-                  await setOn(target, l.n, !on); toast((on ? "Leçon " + l.n + " verrouillée pour " : "Leçon " + l.n + " débloquée pour ") + who); draw(); } }, on ? "Verrouiller" : "Débloquer"),
+                  await setOn(target, l.n, !on); toast((on ? "Leçon " + LAB(l.n) + " verrouillée pour " : "Leçon " + LAB(l.n) + " débloquée pour ") + who); draw(); } }, on ? "Verrouiller" : "Débloquer"),
               h("a", { href: "#/lecon/" + l.n, style: "display:block;margin-top:8px;font-size:13px" }, "Voir la leçon →")); })));
       };
       draw();

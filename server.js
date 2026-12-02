@@ -85,6 +85,38 @@ function openDb() {
   if (!db.prepare("PRAGMA table_info(community_posts)").all().some(c => c.name === "mentions")) db.exec("ALTER TABLE community_posts ADD COLUMN mentions TEXT");
 }
 openDb();
+migrateModules();
+// Les leçons longues ont été découpées en modules (ex. 1-2 → 1-2a … 1-2d) : on reporte les données existantes une seule fois.
+function migrateModules() {
+  const SPLITS = { "1-2": 4, "1-14": 2, "1-15": 2, "3-1": 2, "3-4": 4, "3-5": 2, "3-14": 3 };
+  for (const [old, n] of Object.entries(SPLITS)) {
+    const M = Array.from({ length: n }, (_, i) => old + "abcd"[i]), first = M[0], t = new Date().toISOString();
+    const has = (tbl, col) => db.prepare("SELECT 1 FROM " + tbl + " WHERE " + col + " = ? LIMIT 1").get(old);
+    if (!["unlocks", "answers", "reviews", "quiz", "messages", "reminder_log"].some(tb => has(tb, "lesson")) && !has("community_posts", "room") && !has("community_reads", "room")) continue;
+    db.exec("BEGIN");
+    try {
+      for (const u of db.prepare("SELECT * FROM unlocks WHERE lesson = ?").all(old))
+        for (const m of M) if (!db.prepare("SELECT 1 FROM unlocks WHERE lesson = ? AND IFNULL(class_id,'') = IFNULL(?,'') AND IFNULL(student_id,'') = IFNULL(?,'')").get(m, u.class_id, u.student_id))
+          db.prepare("INSERT INTO unlocks (id, class_id, student_id, lesson, unlocked_by, created_at) VALUES (?,?,?,?,?,?)").run(crypto.randomUUID(), u.class_id, u.student_id, m, u.unlocked_by, u.created_at);
+      db.prepare("DELETE FROM unlocks WHERE lesson = ?").run(old);
+      // une leçon déjà validée : tous ses modules sont validés
+      for (const r of db.prepare("SELECT * FROM reviews WHERE lesson = ?").all(old))
+        for (const m of M) db.prepare("INSERT OR IGNORE INTO reviews (student_id, lesson, items, general, validated, mentor_id, updated_at) VALUES (?,?,?,?,?,?,?)").run(r.student_id, m, m === first ? r.items : "{}", m === first ? r.general : "", r.validated, r.mentor_id, t);
+      db.prepare("DELETE FROM reviews WHERE lesson = ?").run(old);
+      // le cahier commencé est gardé dans le module 1 ; un cahier envoyé compte comme envoyé pour tous les modules
+      for (const a of db.prepare("SELECT * FROM answers WHERE lesson = ?").all(old))
+        for (const m of M) if (m === first || a.submitted) db.prepare("INSERT OR IGNORE INTO answers (student_id, lesson, data, submitted, submitted_at, updated_at) VALUES (?,?,?,?,?,?)").run(a.student_id, m, m === first ? a.data : "{}", a.submitted, a.submitted_at, a.updated_at);
+      db.prepare("DELETE FROM answers WHERE lesson = ?").run(old);
+      db.prepare("UPDATE quiz SET lesson = ? WHERE lesson = ?").run(first, old);
+      db.prepare("UPDATE messages SET lesson = ? WHERE lesson = ?").run(first, old);
+      db.prepare("DELETE FROM reminder_log WHERE lesson = ?").run(old);
+      db.prepare("UPDATE community_posts SET room = ? WHERE room = ?").run(first, old);
+      db.prepare("UPDATE OR IGNORE community_reads SET room = ? WHERE room = ?").run(first, old);
+      db.prepare("DELETE FROM community_reads WHERE room = ?").run(old);
+      db.exec("COMMIT"); console.log(`Migration : leçon ${old} répartie en ${n} modules`);
+    } catch (e) { db.exec("ROLLBACK"); console.error(`Migration ${old} échouée`, e); }
+  }
+}
 const UPLOADS = path.join(DATA_DIR, "uploads");
 fs.mkdirSync(UPLOADS, { recursive: true });
 
@@ -154,7 +186,9 @@ function staffFor(me, sid) {
 }
 const canSee = (me, sid) => me && (sid === me.id || staffFor(me, sid));
 const idsParam = (url) => (url.searchParams.get("ids") || "").split(",").filter(Boolean).slice(0, 2000);
-const LESSON_RE = /^[1-3]-\d{1,2}$/;
+const LESSON_RE = /^[1-3]-\d{1,2}[a-d]?$/;
+const LAB = (n) => { const m = /^(\d-\d+)([a-d])$/.exec(String(n)); return m ? m[1] + " · Module " + (m[2].charCodeAt(0) - 96) : n; };
+
 const checkLesson = (l) => { if (!LESSON_RE.test(String(l || ""))) fail(400, "Leçon invalide"); return l; };
 
 // ---------- limitation des tentatives de connexion ----------
@@ -178,7 +212,7 @@ function completion(n, data) {
   checks.push(Object.values(data.D || {}).some(Boolean), [1, 2, 3, 4, 5, 6, 7].some(i => f(data["E" + i])));
   return Math.round(100 * checks.filter(Boolean).length / checks.length);
 }
-const lessonName = (n) => "Leçon " + n + (LESSON_TITLES[n] ? " · " + LESSON_TITLES[n] : "");
+const lessonName = (n) => "Leçon " + LAB(n) + (LESSON_TITLES[n] ? " · " + LESSON_TITLES[n] : "");
 const firstName = (u) => ((u && (u.full_name || u.username)) || "Quelqu'un").split(" ")[0];
 const clip = (t, n = 120) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 
@@ -416,6 +450,25 @@ function issueCert(sid, phase) {
   do { code = Array.from(crypto.randomBytes(8), b => A[b % A.length]).join("").replace(/^(.{4})/, "$1-"); } while (one("SELECT 1 FROM certificates WHERE code = ?", code));
   run("INSERT INTO certificates (code, student_id, phase, issued_at) VALUES (?,?,?,?)", code, sid, phase, now());
   return one("SELECT * FROM certificates WHERE code = ?", code);
+}
+// Fichier .ics servi par le serveur : fonctionne aussi dans l'application installée sur iPhone (où un téléchargement local échoue)
+function sendEventIcs(req, res, url) {
+  const me = currentUser(req); if (!me) return send(res, 401, { error: "Session expirée" });
+  const id = url.pathname.split("/")[3] || "", ev = one("SELECT * FROM events WHERE id = ?", id);
+  if (!ev || !(isSuper(me) || !ev.class_id || ev.class_id === me.class_id || (isStaff(me) && mentorOfClass(me, ev.class_id)))) return send(res, 404, { error: "Rendez-vous introuvable" });
+  const z = (d) => new Date(d).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const esc = (t) => String(t || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/[,;]/g, (m) => "\\" + m);
+  const at = Date.parse(url.searchParams.get("at") || "") || Date.parse(ev.starts_at), single = ev.recur === "none" || url.searchParams.get("one");
+  const start = single ? at : Date.parse(ev.starts_at), label = KINDS[ev.kind] || KINDS.autre;
+  const body = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Divine Arsenal Corporation//Ecole de disciples//FR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "BEGIN:VEVENT",
+    "UID:" + ev.id + (single && ev.recur !== "none" ? "-" + z(at) : "") + "@ecole-de-disciples", "DTSTAMP:" + z(Date.now()), "DTSTART:" + z(start), "DTEND:" + z(start + ev.duration * 60e3),
+    !single ? "RRULE:FREQ=" + (ev.recur === "daily" ? "DAILY" : "WEEKLY") + (ev.until ? ";UNTIL=" + ev.until.replace(/-/g, "") + "T235959Z" : "") : null,
+    "SUMMARY:" + esc(ev.title), "DESCRIPTION:" + esc(label + (ev.description ? "\n" + ev.description : "") + (ev.link ? "\n" + ev.link : "")),
+    ev.link ? "URL:" + ev.link : null, ev.link ? "LOCATION:" + esc(ev.link) : null,
+    "BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY", "DESCRIPTION:" + esc(ev.title), "END:VALARM", "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+  const fname = (ev.title.normalize("NFD").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "rendez-vous") + ".ics";
+  res.writeHead(200, { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `inline; filename="${fname}"`, "Cache-Control": "no-store" });
+  res.end(body);
 }
 function sendCertificate(req, res, url) {
   const me = currentUser(req); if (!me) return send(res, 401, { error: "Session expirée" });
@@ -762,8 +815,8 @@ route("POST", "/api/messages", ({ me, body }) => {
   if (!canSee(me, sid)) fail(403, "Non autorisé"); if (!text || text.length > 4000) fail(400, "Message vide ou trop long"); if (!key) fail(400, "Question manquante");
   const id = uid(), mine = sid === me.id;
   run("INSERT INTO messages (id, student_id, lesson, item_key, author_id, body, read_by_student, read_by_staff, created_at) VALUES (?,?,?,?,?,?,?,?,?)", id, sid, lesson, key, me.id, text, mine ? 1 : 0, mine ? 0 : 1, now());
-  if (mine) notify(staffOf(sid).filter(x => x !== me.id), { kind: "question", title: "💬 Question de " + (me.full_name || me.username), body: "Leçon " + lesson + " : " + text, url: "#/revue/" + sid + "/" + lesson + "/cahier", tag: "q-" + sid + "-" + lesson });
-  else notify([sid], { kind: "answer", title: "💬 Réponse de " + firstName(me) + " (mentor)", body: "Leçon " + lesson + " : " + text, url: "#/lecon/" + lesson + "/questions", tag: "q-" + lesson });
+  if (mine) notify(staffOf(sid).filter(x => x !== me.id), { kind: "question", title: "💬 Question de " + (me.full_name || me.username), body: "Leçon " + LAB(lesson) + " : " + text, url: "#/revue/" + sid + "/" + lesson + "/cahier", tag: "q-" + sid + "-" + lesson });
+  else notify([sid], { kind: "answer", title: "💬 Réponse de " + firstName(me) + " (mentor)", body: "Leçon " + LAB(lesson) + " : " + text, url: "#/lecon/" + lesson + "/questions", tag: "q-" + lesson });
   return pubMsg(one("SELECT * FROM messages WHERE id = ?", id));
 });
 route("POST", "/api/messages/read", ({ me, body }) => {
@@ -774,7 +827,7 @@ route("POST", "/api/messages/read", ({ me, body }) => {
 });
 
 // ---------- communauté : un salon « Général » + un salon par leçon ----------
-const ROOM_RE = /^(general|[1-3]-\d{1,2}|dm:[0-9a-f-]{36}:[0-9a-f-]{36})$/;
+const ROOM_RE = /^(general|[1-3]-\d{1,2}[a-d]?|dm:[0-9a-f-]{36}:[0-9a-f-]{36})$/;
 const dmPeer = (me, room) => { const [, a, b] = room.split(":"); return a === me.id ? b : b === me.id ? a : null; };
 const dmRoom = (a, b) => "dm:" + [a, b].sort().join(":");
 const EMOJIS = ["👍", "❤️", "🙏", "🔥", "😂", "👏"];
@@ -837,7 +890,7 @@ route("POST", "/api/community/rooms/:room/posts", ({ me, p, body }) => {
   const info = run("INSERT INTO community_posts (room, author_id, body, image, reply_to, fwd_author, mentions, rev, created_at) VALUES (?,?,?,?,?,?,?,?,?)", p.room, me.id, text, image, reply, fwd, mentions.length ? JSON.stringify(mentions) : null, nextRev(), t);
   const id = Number(info.lastInsertRowid);
   { // notifications : réponse directe + activité du salon pour ceux qui y ont déjà écrit
-    const where = p.room === "general" ? "Général" : p.room.startsWith("dm:") ? "Message privé" : "Leçon " + p.room, url = "#/communaute/" + p.room, who = me.full_name || me.username;
+    const where = p.room === "general" ? "Général" : p.room.startsWith("dm:") ? "Message privé" : "Leçon " + LAB(p.room), url = "#/communaute/" + p.room, who = me.full_name || me.username;
     const preview = image && !text ? "Photo" : (image ? "Photo · " : "") + text;
     let replied = null;
     if (p.room.startsWith("dm:")) { replied = dmPeer(me, p.room); notify([replied], { kind: "dm", title: "✉️ " + who, body: preview, url, tag: "dm-" + me.id }); }
@@ -978,6 +1031,7 @@ const server = http.createServer(async (req, res) => {
   if (!url.pathname.startsWith("/api/")) { if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); return res.end(); } return url.pathname.startsWith("/uploads/") ? serveUpload(req, res, url.pathname) : serveStatic(req, res, url.pathname); }
   if (url.pathname === "/api/admin/backup" || url.pathname === "/api/admin/restore") return rawAdmin(req, res, url);
   if (url.pathname === "/api/certificate.pdf") return sendCertificate(req, res, url);
+  if (/^\/api\/events\/[^/]+\/agenda\.ics$/.test(url.pathname)) return sendEventIcs(req, res, url);
   try {
     const r = routes.find(x => x.method === req.method && x.re.test(url.pathname));
     if (!r) fail(404, "Introuvable");
